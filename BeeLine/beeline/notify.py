@@ -30,30 +30,36 @@ class Discord:
         url = (self.S.get("webhook_url") or "").strip()
         return bool(url) and url.startswith("https://") and "/api/webhooks/" in url
 
-    def send(self, text, kind="info", image=None, force=False):
+    def send(self, text, kind="info", image=None, force=False, title=None, fields=None):
         """image: a BGR picture (numpy) to attach, or None."""
         if not (self.on or force):
             return
         if image is not None and not self.S.get("webhook_screenshots", True):
             image = None
         try:
-            self.q.put_nowait((text, kind, image))
+            self.q.put_nowait((text, kind, image, title, fields))
         except queue.Full:
             pass
 
     def _worker(self):
         while True:
-            text, kind, image = self.q.get()
+            text, kind, image, title, fields = self.q.get()
             try:
-                self._post(text, kind, image)
+                self._post(text, kind, image, title, fields)
             except Exception as e:
                 log("Discord message failed: %s" % e)
             time.sleep(1.0)      # stay well under Discord's limits
 
-    def _post(self, text, kind, image):
+    def _post(self, text, kind, image, title=None, fields=None):
         url = self.S.get("webhook_url", "").strip()
         embed = {"description": text, "color": COLOURS.get(kind, COLOURS["info"]),
                  "footer": {"text": "BeeLine %s" % VERSION}, "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + "Z"}
+        if title:
+            embed["title"] = title
+        if fields:
+            embed["fields"] = [{"name": n, "value": v[:1000], "inline": True} for n, v in fields]
+        if not text:
+            embed.pop("description")
         payload = {"username": "BeeLine", "embeds": [embed]}
         headers = {"User-Agent": "BeeLine/%s" % VERSION}
         if image is None:

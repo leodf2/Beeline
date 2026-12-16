@@ -63,7 +63,9 @@ DEFAULTS = {
     "update_repo": "leodf2/beeline",  # GitHub page BeeLine checks for new versions
     "online_updates": True,
     "collect_review": True,       # keep token guesses while farming, to sort in the review grid
-    "webhook_screenshots": True,   # where your character stands on screen (fractions)
+    "webhook_screenshots": True,
+    "hourly_reports": True,       # hourly summary with a chart
+    "report_minutes": 60,   # where your character stands on screen (fractions)
 }
 
 

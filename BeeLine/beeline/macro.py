@@ -9,7 +9,7 @@ import time
 import cv2
 import numpy as np
 
-from . import bagmeter, classifier, config, notify, patterns, vision, winio
+from . import bagmeter, classifier, config, notify, patterns, stats, vision, winio
 from .config import log
 
 
@@ -230,6 +230,7 @@ class Bot:
         self.tokens_collected = 0
         self.last_bag = None
         self.discord = notify.Discord(settings)
+        self.stats = stats.Stats()
         self.cam_turns = 0          # camera turn steps not yet undone (+ = ',')
         self.mouse_undo = []        # mouse movements that undo the last route's camera turns
         self.preview_on = True
@@ -243,8 +244,30 @@ class Bot:
         self._stop.clear()
         self.paused = False
         self.running = True
+        self.stats = stats.Stats()
         self.thread = threading.Thread(target=self._main, daemon=True)
         self.thread.start()
+        threading.Thread(target=self._reporter, daemon=True).start()
+
+    def _reporter(self):
+        """Every 15 s note the bag %, and send the hourly Discord report on the hour."""
+        try:
+            scr = vision.Screen()
+        except Exception:
+            scr = None
+        every = max(10, int(self.S["report_minutes"])) * 60
+        nxt = (int(time.time()) // every + 1) * every          # next full hour (or period)
+        while self.running and not self._stop.is_set():
+            try:
+                self.stats.sample(self.bag_percent(scr) if scr and self.bag_ready() else None)
+            except Exception:
+                pass
+            if time.time() >= nxt:
+                nxt += every
+                if self.S["hourly_reports"] and self.discord.on:
+                    title, fields, chart = self.stats.report()
+                    self.discord.send("", "info", chart, title=title, fields=fields)
+            self._stop.wait(15)
 
     def stop(self):
         self._stop.set()
@@ -265,12 +288,14 @@ class Bot:
             self.screen = vision.Screen()
             self._loop()
         except Stopped:
+            self.stats.set_state("idle")
             self.status("Stopped.")
             self.discord.send("Stopped. %d tokens grabbed this session." % self.tokens_collected, "warn")
         except Exception as e:     # keep the app alive and tell the user
             import traceback
             log(traceback.format_exc())
             self.status("Something went wrong: %s (details in beeline_log.txt)" % e)
+            self.stats.event("error")
             self.discord.send("Something went wrong: %s" % e, "bad", self.safe_grab())
         finally:
             self.release_all()
@@ -368,13 +393,20 @@ class Bot:
         while True:
             rnd += 1
             self.status("Round %d: going back to the hive" % rnd)
+            self.stats.set_state("travelling")
             self.reset_character()
             self.status("Round %d: making honey" % rnd)
+            self.stats.set_state("converting")
             self.make_honey(rnd)
+            self.stats.set_state("travelling")
             self.go_to_field(rnd, field, route, start_view, end_view)
             self.status("Round %d: gathering in %s" % (rnd, field))
+            self.stats.set_state("gathering")
             t0, tok0 = time.time(), self.tokens_collected
             full = self.gather(rnd)
+            self.stats.event("round")
+            if full:
+                self.stats.event("bagfull")
             mins = (time.time() - t0) / 60
             bag = (" Bag %d%%." % self.last_bag) if self.last_bag is not None else ""
             self.discord.send("Round %d: %s after %.1f min.%s Tokens grabbed: %d (total %d)."
@@ -401,6 +433,7 @@ class Bot:
                 if attempt > 1:
                     self.discord.send("Made it to %s on try %d." % (field, attempt), "good")
                 return True
+            self.stats.event("missed")
             self.discord.send("Round %d: didn't reach %s (match %d%%). %s"
                               % (rnd, field, score * 100, "Resetting to try again." if attempt < tries else
                                  "Gathering here anyway."), "warn", here)
@@ -640,7 +673,7 @@ class Bot:
         S = self.S
         return bool(S["use_bag_detection"] and S["bag_left"] and S["bag_right"])
 
-    def bag_percent(self):
+    def bag_percent(self, screen=None):
         """How full the bag is (0-100) from the pollen bar, or None if that isn't set up."""
         S = self.S
         if not S.get("bag_strip"):
@@ -648,7 +681,7 @@ class Bot:
         rect = winio.game_rect() or self.rect
         pts = bagmeter.points(S["bag_left"], S["bag_right"], rect[2], rect[3])
         bx, by, bw, bh = bagmeter.bbox(pts)
-        img = self.screen.grab((rect[0] + bx, rect[1] + by, bw, bh))
+        img = (screen or self.screen).grab((rect[0] + bx, rect[1] + by, bw, bh))
         return bagmeter.percent(bagmeter.sample(img, pts, (bx, by)), S["bag_strip"], int(S["bag_tolerance"]))
 
     def _pixel(self, spot):
@@ -710,6 +743,7 @@ class Bot:
             if not got:
                 break              # couldn't reach it (or it isn't really a token)
             self.tokens_collected += 1
+            self.stats.event("token")
             dets = self.scan()
 
     def confirm(self, target):

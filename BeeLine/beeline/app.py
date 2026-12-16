@@ -201,7 +201,14 @@ class App:
         self.shot_var = tk.BooleanVar(value=self.S["webhook_screenshots"])
         ttk.Checkbutton(f, text="Include screenshots", variable=self.shot_var,
                         command=lambda: self._set("webhook_screenshots", self.shot_var.get())).pack(anchor="w", pady=6)
-        ttk.Button(f, text="Send a test message", command=self.test_webhook).pack(anchor="w")
+        self.report_var = tk.BooleanVar(value=self.S["hourly_reports"])
+        ttk.Checkbutton(f, text="Hourly report (time gathering / making honey / travelling, rounds, tokens, chart)",
+                        variable=self.report_var,
+                        command=lambda: self._set("hourly_reports", self.report_var.get())).pack(anchor="w", pady=(0, 6))
+        tb = ttk.Frame(f)
+        tb.pack(anchor="w")
+        ttk.Button(tb, text="Send a test message", command=self.test_webhook).pack(side="left")
+        ttk.Button(tb, text="Send a report now", command=self.report_now).pack(side="left", padx=6)
         ttk.Label(f, text="Keep the link private: anyone who has it can post in that channel.",
                   style="Hint.TLabel").pack(anchor="w", pady=8)
 
@@ -214,6 +221,15 @@ class App:
         frame, _ = self._grab_game()
         self.bot.discord.send("Hello from BeeLine! Discord updates are working.", "good", frame)
         self.status("Test message sent. Check your Discord channel.")
+
+    def report_now(self):
+        self._set("webhook_url", self.hook_var.get().strip())
+        if not self.bot.discord.on:
+            messagebox.showinfo("BeeLine", "Paste your Discord webhook link first.")
+            return
+        title, fields, chart = self.bot.stats.report(period_start=max(self.bot.stats.start, time.time() - 3600))
+        self.bot.discord.send("", "info", chart, title=title, fields=fields)
+        self.status("Report sent. Check your Discord channel.")
 
     def _tab_settings(self, nb):
         f = ttk.Frame(nb, padding=12)

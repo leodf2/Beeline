@@ -135,7 +135,9 @@ DISCORD UPDATES (Discord tab)
   pick a channel, Copy Webhook URL. Paste it in the Discord tab and
   press "Send a test message". BeeLine then posts when it starts and
   stops, each round's result with a screenshot, missed fields and
-  errors.
+  errors. Every hour it also sends a report: rounds, bag-fulls, tokens,
+  time spent gathering / making honey / travelling, and a chart of
+  your bag % and activity ("Send a report now" shows one straight away).
 
 ------------------------------------------------------------
 UPDATING BEELINE (from version 1.8 on)
