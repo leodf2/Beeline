@@ -54,3 +54,19 @@ def making_honey(frame):
 def at_hive(frame):
     """True when the white 'E' key box is showing (you're standing at your hive)."""
     return _share(frame, (0.41, 0.06, 0.445, 0.13), (0, 0, 215), (180, 40, 255)) > 0.4
+
+
+def pollen_view(frame):
+    """The pollen counter at the top of the screen ("Pollen 1,234/5,678" and its bar), in grey."""
+    reg = _region(frame, 0.52, 0.02, 0.66, 0.06)
+    if reg.size == 0:
+        return None
+    return cv2.cvtColor(cv2.resize(reg, (270, 40), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+
+
+def pollen_changed(a, b):
+    """True if the pollen counter looks different (digits changed = pollen is being collected)."""
+    if a is None or b is None or a.shape != b.shape:
+        return True
+    diff = cv2.absdiff(a, b)
+    return float(np.count_nonzero(diff > 45)) / diff.size > 0.004

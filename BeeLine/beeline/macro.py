@@ -398,6 +398,7 @@ class Bot:
         self.discord.send("Started farming **%s** with the **%s** pattern." % (field, S["pattern"]), "good")
         rnd = 0
         need_reset = True          # first round: start from the hive spawn
+        lost_rounds = 0
         while True:
             rnd += 1
             if need_reset:
@@ -417,6 +418,21 @@ class Bot:
             self.stats.set_state("gathering")
             t0, tok0 = time.time(), self.tokens_collected
             full = self.gather(rnd)
+            if self._lost:
+                lost_rounds += 1
+                self.stats.event("missed")
+                if lost_rounds >= 4:
+                    self.status("Couldn't get to %s 4 rounds in a row, so BeeLine stopped. "
+                                "Try recording the route again." % field)
+                    self.discord.send("Stopped: couldn't get to **%s** 4 rounds in a row (no pollen "
+                                      "collected). Please record the route again." % field, "warn", self.safe_grab())
+                    self.stats.set_state("idle")
+                    return
+                self.discord.send("Round %d: not collecting pollen, so I'm not in %s. Resetting and trying again."
+                                  % (rnd, field), "warn", self.safe_grab())
+                need_reset = True
+                continue
+            lost_rounds = 0
             self.stats.event("round")
             if full:
                 self.stats.event("bagfull")
@@ -480,7 +496,7 @@ class Bot:
             self.stats.event("missed")
             self.discord.send("Round %d: didn't reach %s (match %d%%). %s"
                               % (rnd, field, score * 100, "Resetting to try again." if attempt < tries else
-                                 "Gathering here anyway."), "warn", here)
+                                 "Trying to gather here anyway (I'll stop if no pollen comes in)."), "warn", here)
             if attempt < tries:
                 self.status("Didn't reach %s, resetting to try again" % field)
                 self.reset_character()
@@ -657,6 +673,10 @@ class Bot:
         self._rnd = rnd
         self._tokens_on = bool(S["collect_tokens"] and self.lib.tokens)
         self._last_token_check = 0
+        self._lost = False
+        self._pollen_moved = False
+        self._pollen_view = hive.pollen_view(self.grab())
+        self._pollen_t = self._pollen_check = time.perf_counter()
         steps = self.pattern_steps()
         turns = 0
         self.mouse(True)
@@ -717,12 +737,37 @@ class Bot:
         if self.bag_ready() and self.bag_full():
             self.status("Bag is full! Heading home")
             return True
+        if self.S.get("watch_pollen", True) and self.pollen_stuck():
+            return True
         left = int(self._end - time.perf_counter())
         bag = (", bag %d%%" % self.last_bag) if self.bag_ready() and self.last_bag is not None else ""
         self.status_cb("Round %d: gathering (%s), %d:%02d left%s, %d tokens grabbed"
                        % (self._rnd, self.S["pattern"], max(0, left) // 60, max(0, left) % 60, bag,
                           self.tokens_collected))
         return False
+
+    def pollen_stuck(self):
+        """Watch the pollen counter at the top of the screen. If it never goes up, we aren't in
+        the field (sets self._lost). If it went up and then stopped, the bag is full."""
+        now = time.perf_counter()
+        if now - self._pollen_check < 1.0:
+            return False
+        self._pollen_check = now
+        view = hive.pollen_view(self.grab())
+        if hive.pollen_changed(view, self._pollen_view):
+            self._pollen_view, self._pollen_t = view, now
+            self._pollen_moved = True
+            return False
+        if now - self._pollen_t < float(self.S.get("pollen_stall_seconds", 25)):
+            return False
+        if self._pollen_moved:
+            log("pollen counter stopped changing -> bag full")
+            self.status("Pollen stopped going up, bag must be full. Heading home")
+        else:
+            log("pollen counter never changed -> not in the field")
+            self.status("Not collecting any pollen, so this isn't the field")
+            self._lost = True
+        return True
 
     # ------------------------------------------------ bag
     def bag_ready(self):

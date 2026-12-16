@@ -38,6 +38,8 @@ DEFAULTS = {
     "pattern_size": 5,            # 1-10
     "gather_minutes": 8,
     "convert_seconds": 90,
+    "watch_pollen": True,
+    "pollen_stall_seconds": 25,
     "convert_first_round": False,
     "respawn_seconds": 8,
     "use_bag_detection": False,

@@ -129,6 +129,13 @@ GATHER PATTERNS (Settings tab)
   The Home tab shows the bag % while gathering. If you set this up
   before version 1.5, press F6 twice again (bag empty) to get the %.
 
+  POLLEN CHECK: while gathering, BeeLine watches the Pollen number at
+  the top of the screen. If it doesn't go up at all in the first 25
+  seconds, you're not in the field: BeeLine resets and tries again
+  (and stops after 4 misses in a row, telling you on Discord). If it
+  went up and then stops for 25 seconds, your bag is full, so it goes
+  home even without bag detection set up.
+
   MAKING HONEY: BeeLine presses E at the hive and then watches the
   blue balloon above your hive. It keeps making honey until the
   balloon is gone (and the bag is empty, if bag detection is set up),
