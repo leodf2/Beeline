@@ -1,2 +1,2 @@
 """BeeLine - a Bee Swarm Simulator gathering helper with token detection."""
-VERSION = "2.6"
+VERSION = "2.7"

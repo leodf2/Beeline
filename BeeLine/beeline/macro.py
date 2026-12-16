@@ -396,6 +396,10 @@ class Bot:
         self.cam_turns = 0
         self.mouse_undo = []
         self.discord.send("Started farming **%s** with the **%s** pattern." % (field, S["pattern"]), "good")
+        if end_view is None:
+            log("route %s has no start/end pictures: no camera alignment or arrival check" % field)
+            self.discord.send("The **%s** route is an old recording without pictures, so I can't line up the camera "
+                              "or check I reached the field. Please record it again (Fields tab)." % field, "warn")
         rnd = 0
         need_reset = True          # first round: start from the hive spawn
         lost_rounds = 0

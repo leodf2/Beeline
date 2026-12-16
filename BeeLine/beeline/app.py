@@ -26,6 +26,9 @@ def to_photo(img_bgr, max_w, max_h):
     return tk.PhotoImage(data=base64.b64encode(buf.tobytes())), k
 
 
+OLD_ROUTE = "   - OLD: record again (no camera/arrival check)"
+
+
 class App:
     def __init__(self):
         self.S = config.Settings()
@@ -336,6 +339,7 @@ class App:
         self.route_list.delete(0, "end")
         for r in routes:
             self.route_list.insert("end", r + ("   (in use)" if r == self.S["field"] else "")
+                                   + ("" if macro.load_snapshot(r, "end") is not None else OLD_ROUTE)
                                    + ("" if macro.has_way_back(r) else "   - no way back yet"))
         self.field_box["values"] = routes
         if self.S["field"] not in routes and routes:
@@ -346,7 +350,7 @@ class App:
         sel = self.route_list.curselection()
         if not sel:
             return None
-        return self.route_list.get(sel[0]).replace("   - no way back yet", "").replace("   (in use)", "")
+        return self.route_list.get(sel[0]).replace("   - no way back yet", "").replace(OLD_ROUTE, "").replace("   (in use)", "")
 
     def _use_selected(self):
         r = self._selected_route()
