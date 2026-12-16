@@ -34,7 +34,7 @@ if errorlevel 1 (
 )
 echo Step 2 of 2: installing the parts BeeLine needs...
 echo.
-py -3 -m pip install --upgrade --disable-pip-version-check opencv-python numpy mss
+py -3 -m pip install --upgrade --disable-pip-version-check opencv-python numpy mss truststore certifi
 if errorlevel 1 (
   echo.
   echo Something went wrong. Take a screenshot of this window and send it over.

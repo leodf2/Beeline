@@ -132,9 +132,8 @@ def restart():
 
 # ---------------------------------------------------------------- online (GitHub)
 def _get(url, timeout=10):
-    import urllib.request
-    req = urllib.request.Request(url, headers={"User-Agent": "BeeLine/%s" % VERSION})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    from . import net
+    with net.open_url(url, timeout=timeout) as r:
         return r.read()
 
 

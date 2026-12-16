@@ -13,7 +13,7 @@ import uuid
 
 import cv2
 
-from . import VERSION
+from . import VERSION, net
 from .config import log
 
 COLOURS = {"info": 0xF2A900, "good": 0x3BA55D, "warn": 0xFAA61A, "bad": 0xED4245}
@@ -86,7 +86,7 @@ class Discord:
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
         for attempt in range(3):
             try:
-                with urllib.request.urlopen(req, timeout=15) as r:
+                with net.open_url(req, timeout=15) as r:
                     r.read()
                 return
             except urllib.error.HTTPError as e:
