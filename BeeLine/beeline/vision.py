@@ -374,6 +374,8 @@ def view_similarity(a_bgr, b_bgr):
     """0 = nothing alike, 1 = same view. Mixes layout (where things are) and colours."""
     ga, ha = view_signature(a_bgr)
     gb, hb = view_signature(b_bgr)
+    if float(ga.std()) < 3 or float(gb.std()) < 3:      # a blank / loading screen matches nothing
+        return 0.0
     layout = float(cv2.matchTemplate(ga, gb, cv2.TM_CCOEFF_NORMED)[0, 0])
     colour = float(cv2.compareHist(ha, hb, cv2.HISTCMP_CORREL))
     return max(0.0, 0.5 * layout + 0.5 * colour)
@@ -384,3 +386,29 @@ def frame_change(a_bgr, b_bgr):
     ga = cv2.resize(cv2.cvtColor(a_bgr, cv2.COLOR_BGR2GRAY), (96, 54), interpolation=cv2.INTER_AREA)
     gb = cv2.resize(cv2.cvtColor(b_bgr, cv2.COLOR_BGR2GRAY), (96, 54), interpolation=cv2.INTER_AREA)
     return float(np.mean(cv2.absdiff(ga, gb)))
+
+
+def ground_similarity(a_bgr, b_bgr):
+    """Compare only the colours of the ground and the sides of the view (flowers, walls, trees),
+    leaving out the middle where bees, tokens and sparkles move around."""
+    def sig(img):
+        H, W = img.shape[:2]
+        parts = [img[int(H * 0.72):int(H * 0.86), int(W * 0.05):int(W * 0.95)],     # ground in front
+                 img[int(H * 0.25):int(H * 0.70), :int(W * 0.15)],                    # left side
+                 img[int(H * 0.25):int(H * 0.70), int(W * 0.85):]]                    # right side
+        hs = []
+        for p in parts:
+            small = cv2.resize(p, (max(8, p.shape[1] // 6), max(8, p.shape[0] // 6)), interpolation=cv2.INTER_AREA)
+            hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+            h = cv2.calcHist([hsv], [0, 1, 2], None, [18, 4, 4], [0, 180, 0, 256, 0, 256])
+            cv2.normalize(h, h)
+            hs.append(h)
+        return hs
+    sa, sb = sig(a_bgr), sig(b_bgr)
+    scores = [max(0.0, float(cv2.compareHist(x, y, cv2.HISTCMP_CORREL))) for x, y in zip(sa, sb)]
+    return 0.5 * scores[0] + 0.25 * scores[1] + 0.25 * scores[2]
+
+
+def place_similarity(a_bgr, b_bgr):
+    """How alike two views are as places (best of the whole-view and ground-only checks)."""
+    return max(view_similarity(a_bgr, b_bgr), ground_similarity(a_bgr, b_bgr))

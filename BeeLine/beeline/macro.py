@@ -427,9 +427,12 @@ class Bot:
                 return True
             self.wait(0.6)
             here = self.grab()
-            score = vision.view_similarity(here, end_view)
-            log("arrival check: %.2f (needs %.2f)" % (score, float(self.S["arrival_match"])))
-            if score >= float(self.S["arrival_match"]):
+            score = vision.place_similarity(here, end_view)
+            hive = vision.place_similarity(here, start_view) if start_view is not None else 0.0
+            need = float(self.S["arrival_level"])
+            log("arrival check: field %.2f, hive %.2f (needs %.2f)" % (score, hive, need))
+            # arrived if it clearly looks like the field, or fairly like it and more like it than the hive
+            if score >= 0.6 or (score >= need and score > hive + 0.05):
                 if attempt > 1:
                     self.discord.send("Made it to %s on try %d." % (field, attempt), "good")
                 return True

@@ -57,7 +57,7 @@ DEFAULTS = {
     "pattern_scale": 1.0,         # make pattern files bigger/smaller
     "pattern_auto_picked": False,
     "check_arrival": True,        # compare the view after walking with the one saved when recording
-    "arrival_match": 0.45,        # how alike the views must be (0-1)
+    "arrival_level": 0.5,         # how alike the view must be to the recorded field view (0-1)
     "route_retries": 2,           # reset and try again this many times if the field wasn't reached
     "webhook_url": "",
     "update_repo": "leodf2/beeline",  # GitHub page BeeLine checks for new versions
