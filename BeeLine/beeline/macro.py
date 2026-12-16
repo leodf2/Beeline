@@ -9,7 +9,7 @@ import time
 import cv2
 import numpy as np
 
-from . import bagmeter, classifier, config, notify, patterns, stats, vision, winio
+from . import bagmeter, classifier, config, hive, notify, patterns, stats, vision, winio
 from .config import log
 
 
@@ -24,8 +24,15 @@ def route_file(name):
 
 
 def list_routes():
-    return sorted(os.path.splitext(os.path.basename(f))[0]
-                  for f in glob.glob(os.path.join(config.ROUTES_DIR, "*.txt")))
+    names = (os.path.splitext(os.path.basename(f))[0] for f in glob.glob(os.path.join(config.ROUTES_DIR, "*.txt")))
+    return sorted(n for n in names if not n.endswith(BACK))
+
+
+BACK = ".back"   # "<field>.back.txt" = the way back from that field to the hive
+
+
+def has_way_back(name):
+    return os.path.exists(route_file(name + BACK))
 
 
 def load_route(name):
@@ -390,15 +397,21 @@ class Bot:
         self.mouse_undo = []
         self.discord.send("Started farming **%s** with the **%s** pattern." % (field, S["pattern"]), "good")
         rnd = 0
+        need_reset = True          # first round: start from the hive spawn
         while True:
             rnd += 1
-            self.status("Round %d: going back to the hive" % rnd)
-            self.stats.set_state("travelling")
-            self.reset_character()
+            if need_reset:
+                self.status("Round %d: going back to the hive" % rnd)
+                self.stats.set_state("travelling")
+                self.reset_character()
             self.status("Round %d: making honey" % rnd)
             self.stats.set_state("converting")
             self.make_honey(rnd)
             self.stats.set_state("travelling")
+            if not need_reset:
+                # we walked back, so we're on the hive pad, not the spawn point the
+                # field route starts from. The bag is empty now, so a reset loses nothing.
+                self.reset_character()
             self.go_to_field(rnd, field, route, start_view, end_view)
             self.status("Round %d: gathering in %s" % (rnd, field))
             self.stats.set_state("gathering")
@@ -413,6 +426,34 @@ class Bot:
                               % (rnd, "bag full" if full else "gather time up", mins, bag,
                                  self.tokens_collected - tok0, self.tokens_collected),
                               "info", self.safe_grab())
+            need_reset = not self.walk_back_to_hive(field)
+
+    def walk_to_field_only(self, field):
+        """Used when recording the way back: reset and walk the route, nothing else."""
+        self._stop.clear()
+        self.screen = vision.Screen()
+        winio.activate_game()
+        self.update_rect()
+        self.reset_character()
+        self.face_start(load_snapshot(field, "start"), None)
+        self.play_route(load_route(field))
+        self.release_all()
+
+    def walk_back_to_hive(self, field):
+        """Walk the recorded way back so the pollen in your bag isn't lost. True if we got to the hive."""
+        if not has_way_back(field):
+            return False
+        self.stats.set_state("travelling")
+        self.status("Walking back to the hive with your pollen")
+        self.play_route(load_route(field + BACK))
+        for _ in range(8):                      # the E prompt shows up when you're on your hive pad
+            if hive.at_hive(self.grab()) or hive.making_honey(self.grab()):
+                return True
+            self.wait(0.5)
+        self.status("Didn't make it back to the hive, resetting instead")
+        self.discord.send("Didn't make it back to the hive with the way-back route, reset instead.", "warn",
+                          self.safe_grab())
+        return False
 
     def go_to_field(self, rnd, field, route, start_view, end_view):
         """Walk the route; if the view at the end doesn't look like the field, reset and try again."""
@@ -511,53 +552,65 @@ class Bot:
             prev = cur
 
     def make_honey(self, rnd):
+        """Press E at the hive and keep making honey until the bag is empty AND the blue
+        balloon over your hive is gone."""
         S = self.S
         bag = self.bag_ready()
-        if rnd == 1 and not bag and not S["convert_first_round"]:
+        frame = self.grab()
+        balloon = hive.balloon_size(frame)
+        if bag and self.bag_empty() and not balloon:
+            self.status("Bag is empty and no balloon, nothing to turn into honey")
+            return
+        if rnd == 1 and not bag and not balloon and not S["convert_first_round"]:
             self.status("Round 1: skipping honey (your bag should be empty)")
             return
-        if bag and self.bag_empty():
-            self.status("Bag is empty, nothing to turn into honey")
-            return
-        self.wait(0.5)
-        winio.tap("e")
-        limit = float(S["convert_seconds"])
-        t0 = time.perf_counter()
-        if not bag:
-            while time.perf_counter() - t0 < limit:
-                self.status("Making honey... up to %ds left" % int(limit - (time.perf_counter() - t0)))
-                self.wait(1)
-            return
-        # Watch the pollen bar until it is really empty (no fixed time limit needed,
-        # but stop after 15 minutes just in case).
-        if self.bag_percent() is not None:
-            limit = max(limit, 900)
+        if not hive.making_honey(frame):
+            self.wait(0.5)
+            winio.tap("e")
         self.wait(2)
-        start = self.bag_percent()
-        lowest, last_drop, empty_checks = start, time.perf_counter(), 0
+        watch = hive.at_hive(frame) or hive.making_honey(self.grab())    # can we see the hive buttons?
+        limit = 1200 if (watch or bag) else float(S["convert_seconds"])  # 20 min safety limit when watching
+        t0 = time.perf_counter()
+        done_checks, last_e, lost = 0, time.perf_counter(), 0
+        start_pct = self.bag_percent()
         while time.perf_counter() - t0 < limit:
-            pct = self.bag_percent()
-            if self.bag_empty(pct):
-                empty_checks += 1
-                if empty_checks >= 2:          # empty twice in a row = really done
-                    self.status("Honey made, bag is empty!")
+            frame = self.grab()
+            balloon = hive.balloon_size(frame)
+            busy = hive.making_honey(frame)
+            pct = self.bag_percent() if bag else None
+            empty = self.bag_empty(pct) if bag else not busy
+            if watch:
+                if not balloon and empty:
+                    done_checks += 1
+                    if done_checks >= 3:            # gone for 3 checks in a row = really finished
+                        self.status("Honey made, bag empty and balloon gone!")
+                        break
+                else:
+                    done_checks = 0
+                if not busy and hive.at_hive(frame) and (balloon or not empty) and time.perf_counter() - last_e > 5:
+                    winio.tap("e")                  # honey-making stopped early: start it again
+                    last_e = time.perf_counter()
+                if not busy and not hive.at_hive(frame):
+                    lost += 1
+                    if lost >= 10:
+                        self.status("Can't see the hive buttons any more, moving on")
+                        break
+                else:
+                    lost = 0
+            elif bag and empty:
+                done_checks += 1
+                if done_checks >= 2:
                     break
-            else:
-                empty_checks = 0
-            if pct is not None and lowest is not None and pct < lowest - 1:
-                lowest, last_drop = pct, time.perf_counter()
-            elif lowest is None:
-                lowest = pct
-            if time.perf_counter() - last_drop > 30:
-                # nothing changed for 30 s: honey-making didn't start or got interrupted
-                self.status("The bag stopped emptying, heading out anyway")
-                break
+            parts = []
             if pct is not None:
-                self.status("Making honey... bag %d%% (was %d%%)" % (pct, start or pct))
-            else:
-                self.status("Making honey...")
+                parts.append("bag %d%% (was %d%%)" % (pct, start_pct if start_pct is not None else pct))
+            if watch:
+                parts.append("balloon %s" % ("still there" if balloon else "gone"))
+            if not parts:
+                parts.append("up to %ds left" % int(limit - (time.perf_counter() - t0)))
+            self.status("Making honey... " + ", ".join(parts))
             self.wait(1)
-        self.wait(1.5)
+        self.wait(1)
 
     def play_route(self, events):
         winio.activate_game()

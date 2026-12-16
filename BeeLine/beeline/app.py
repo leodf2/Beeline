@@ -136,6 +136,7 @@ class App:
         b = ttk.Frame(f)
         b.pack(fill="x")
         ttk.Button(b, text="Record new route", command=self.record_route).pack(side="left")
+        ttk.Button(b, text="Record way back", command=self.record_way_back).pack(side="left", padx=(6, 0))
         ttk.Button(b, text="Use selected", command=self._use_selected).pack(side="left", padx=6)
         ttk.Button(b, text="Delete selected", command=self._delete_route).pack(side="left")
         ttk.Button(f, text="Bring in routes from my old BSS Macro", command=self.import_old).pack(anchor="w", pady=10)
@@ -334,7 +335,8 @@ class App:
         routes = macro.list_routes()
         self.route_list.delete(0, "end")
         for r in routes:
-            self.route_list.insert("end", r + ("   (in use)" if r == self.S["field"] else ""))
+            self.route_list.insert("end", r + ("   (in use)" if r == self.S["field"] else "")
+                                   + ("" if macro.has_way_back(r) else "   - no way back yet"))
         self.field_box["values"] = routes
         if self.S["field"] not in routes and routes:
             self._set("field", routes[0])
@@ -344,7 +346,7 @@ class App:
         sel = self.route_list.curselection()
         if not sel:
             return None
-        return self.route_list.get(sel[0]).replace("   (in use)", "")
+        return self.route_list.get(sel[0]).replace("   - no way back yet", "").replace("   (in use)", "")
 
     def _use_selected(self):
         r = self._selected_route()
@@ -355,7 +357,9 @@ class App:
     def _delete_route(self):
         r = self._selected_route()
         if r and messagebox.askyesno("BeeLine", "Delete the route '%s'?" % r):
-            os.remove(macro.route_file(r))
+            for f in (macro.route_file(r), macro.route_file(r + macro.BACK)):
+                if os.path.exists(f):
+                    os.remove(f)
             self._refresh_routes()
 
     def _refresh_counts(self):
@@ -364,7 +368,7 @@ class App:
         self.count_var.set("Token pictures learned: %d      'Not a token' pictures: %d" % (t, n))
         ck = self.bot.checker
         self.ai_var.set("AI checker: " + ("learning..." if ck.training else ck.info))
-        if hasattr(self, "review_btn"):
+        if hasattr(self, "review_btn") and self.review_btn.winfo_exists():
             self.review_btn.configure(text="Sort guesses (%d)" % len(classifier.review_files()))
 
     def train_checker(self):
@@ -540,6 +544,36 @@ class App:
         messagebox.showinfo("BeeLine", "Brought in %d route(s)." % n if n else
                             "No new routes found there (they may already be here).")
 
+    def record_way_back(self):
+        """BeeLine walks to the field first, then you walk back to your hive while it records."""
+        field = self._selected_route() or self.S["field"]
+        if self.bot.running or self.recorder.active:
+            return
+        if not field or not os.path.exists(macro.route_file(field)):
+            messagebox.showinfo("BeeLine", "Record the route TO the field first.")
+            return
+        if not winio.find_game():
+            messagebox.showinfo("BeeLine", "Open Bee Swarm Simulator first.")
+            return
+        if not messagebox.askokcancel(
+                "Record the way back", "BeeLine will reset you and walk to %s by itself.\n\n"
+                "When it stops and says RECORDING, walk back to your HIVE (stand on the pad where\n"
+                "the E 'Make Honey' button shows up), then press F5.\n\n"
+                "From then on BeeLine walks home with your pollen instead of resetting." % field):
+            return
+        self.rec_name = field + macro.BACK
+        self.status("Walking to %s... hands off for a moment" % field)
+
+        def go():
+            try:
+                self.bot.walk_to_field_only(field)
+            except Exception as e:
+                self.events.put(("status", "Couldn't walk to the field: %s" % e))
+                return
+            self.recorder.begin()
+            self.events.put(("status", "RECORDING the way back. Walk to your hive pad, then press F5."))
+        threading.Thread(target=go, daemon=True).start()
+
     def record_route(self):
         if self.bot.running:
             return
@@ -592,6 +626,11 @@ class App:
             self.status("Nothing was recorded. Try again from the Fields tab.")
             return
         macro.save_route(self.rec_name, events)
+        if self.rec_name.endswith(macro.BACK):
+            self._refresh_routes()
+            self.status("Saved the way back from %s. BeeLine will walk home with your pollen now."
+                        % self.rec_name[:-len(macro.BACK)])
+            return
         frame, _rect = self._grab_game()
         if frame is not None:
             macro.save_snapshot(self.rec_name, "end", frame)   # used to check it really got there

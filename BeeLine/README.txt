@@ -54,6 +54,15 @@ KEYS (work while you're in Roblox)
   - don't change your Roblox camera sensitivity after recording
   - avoid the arrow keys for turning
 
+  WAY BACK (keeps your pollen): resetting empties nothing, but it
+  can lose the pollen you are carrying. So record a way back too:
+  pick the route in the list and click "Record way back". BeeLine
+  walks you to the field with your route, then you walk back to your
+  hive and stand on the hive pad (where "Make Honey" shows) and press
+  F5. From then on BeeLine walks home instead of resetting. If the
+  way back misses the hive, it resets for that round and tells you on
+  Discord. Routes with no way back say "- no way back yet".
+
   Tips for routes that work every time:
   - keep the same camera zoom
   - record without haste or speed boosts active
@@ -116,10 +125,15 @@ GATHER PATTERNS (Settings tab)
   - it goes home when the bag reaches the % you set in Settings
     (95% to start with), and
   - while making honey it keeps watching the bar and only heads back
-    out once it is really empty (or if the bar stops going down for
-    30 seconds).
+    out once it is really empty.
   The Home tab shows the bag % while gathering. If you set this up
   before version 1.5, press F6 twice again (bag empty) to get the %.
+
+  MAKING HONEY: BeeLine presses E at the hive and then watches the
+  blue balloon above your hive. It keeps making honey until the
+  balloon is gone (and the bag is empty, if bag detection is set up),
+  and presses E again if converting stops early. If it can't see the
+  hive's buttons at all, it waits the "convert seconds" from Settings.
 
 ------------------------------------------------------------
 4. GO
