@@ -37,6 +37,7 @@ DEFAULTS = {
     "pattern": "Square",          # Square, Lines, Diamond, Zigzag
     "pattern_size": 5,            # 1-10
     "gather_minutes": 8,
+    "hive_slot": 1,
     "convert_seconds": 90,
     "watch_pollen": True,
     "pollen_stall_seconds": 25,

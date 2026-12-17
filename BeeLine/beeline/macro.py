@@ -18,13 +18,35 @@ class Stopped(Exception):
 
 
 # ---------------------------------------------------------------- routes
-def route_file(name):
-    safe = "".join(c for c in name if c not in '\\/:*?"<>|').strip()
-    return os.path.join(config.ROUTES_DIR, safe + ".txt")
+HIVE_SLOT = 1    # which of the 6 hive slots you use; each slot has its own routes
+
+
+def slot_dir(slot=None):
+    return os.path.join(config.ROUTES_DIR, "hive %d" % (slot or HIVE_SLOT))
+
+
+def _safe(name):
+    return "".join(c for c in name if c not in '\\/:*?"<>|').strip()
+
+
+def route_file(name, write=False):
+    """Routes live in routes/hive N/ for the hive slot you picked. Routes recorded before hive
+    slots existed sit in routes/ and are used for any slot that has no route of its own."""
+    mine = os.path.join(slot_dir(), _safe(name) + ".txt")
+    if write:
+        os.makedirs(slot_dir(), exist_ok=True)
+        return mine
+    shared = os.path.join(config.ROUTES_DIR, _safe(name) + ".txt")
+    return mine if os.path.exists(mine) or not os.path.exists(shared) else shared
+
+
+def is_shared_route(name):
+    return os.path.dirname(route_file(name)) == os.path.normpath(config.ROUTES_DIR)
 
 
 def list_routes():
-    names = (os.path.splitext(os.path.basename(f))[0] for f in glob.glob(os.path.join(config.ROUTES_DIR, "*.txt")))
+    files = glob.glob(os.path.join(config.ROUTES_DIR, "*.txt")) + glob.glob(os.path.join(slot_dir(), "*.txt"))
+    names = {os.path.splitext(os.path.basename(f))[0] for f in files}
     return sorted(n for n in names if not n.endswith(BACK))
 
 
@@ -62,7 +84,7 @@ def load_route(name):
 
 
 def save_route(name, events):
-    with open(route_file(name), "w", encoding="utf-8") as f:
+    with open(route_file(name, write=True), "w", encoding="utf-8") as f:
         for t, down, key in events:
             ms = int(t * 1000)
             if down is None:
@@ -94,15 +116,15 @@ def reversed_mouse(events):
     return out
 
 
-def snapshot_file(name, which):
+def snapshot_file(name, which, write=False):
     """Picture of the view at the start ('start') or end ('end') of a recorded route."""
-    return route_file(name)[:-4] + "." + which + ".png"
+    return route_file(name, write)[:-4] + "." + which + ".png"
 
 
 def save_snapshot(name, which, frame):
     ok, buf = cv2.imencode(".png", frame)
     if ok:
-        buf.tofile(snapshot_file(name, which))
+        buf.tofile(snapshot_file(name, which, write=True))
 
 
 def load_snapshot(name, which):

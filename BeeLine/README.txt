@@ -54,6 +54,12 @@ KEYS (work while you're in Roblox)
   - don't change your Roblox camera sensitivity after recording
   - avoid the arrow keys for turning
 
+  HIVE SLOTS: pick your hive slot (1 to 6) on the Home tab. Each slot
+  has its own routes, so record your routes once per slot you use.
+  When you change the slot, BeeLine switches to that slot's routes.
+  Routes recorded before version 2.8 are used for every slot until
+  you record one for that slot.
+
   WAY BACK (keeps your pollen): resetting empties nothing, but it
   can lose the pollen you are carrying. So record a way back too:
   pick the route in the list and click "Record way back". BeeLine

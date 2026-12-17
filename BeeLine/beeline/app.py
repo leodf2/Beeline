@@ -26,12 +26,14 @@ def to_photo(img_bgr, max_w, max_h):
     return tk.PhotoImage(data=base64.b64encode(buf.tobytes())), k
 
 
+SHARED_ROUTE = "   - recorded before hive slots (used for every slot)"
 OLD_ROUTE = "   - OLD: record again (no camera/arrival check)"
 
 
 class App:
     def __init__(self):
         self.S = config.Settings()
+        macro.HIVE_SLOT = max(1, min(6, int(self.S["hive_slot"])))
         self.lib = vision.Library()
         self.lib.refresh()
         self.events = queue.Queue()
@@ -100,6 +102,12 @@ class App:
         self.field_box = ttk.Combobox(row, textvariable=self.field_var, state="readonly", width=24)
         self.field_box.pack(side="left", padx=6)
         self.field_box.bind("<<ComboboxSelected>>", lambda e: self._set("field", self.field_var.get()))
+        ttk.Label(row, text="Hive slot:").pack(side="left", padx=(10, 0))
+        self.slot_var = tk.StringVar(value=str(macro.HIVE_SLOT))
+        slot_box = ttk.Combobox(row, textvariable=self.slot_var, state="readonly", width=3,
+                                values=[str(i) for i in range(1, 7)])
+        slot_box.pack(side="left", padx=6)
+        slot_box.bind("<<ComboboxSelected>>", lambda e: self._set_slot(int(self.slot_var.get())))
         self.tok_var = tk.BooleanVar(value=self.S["collect_tokens"])
         ttk.Checkbutton(row, text="Collect tokens", variable=self.tok_var,
                         command=lambda: self._set("collect_tokens", self.tok_var.get())).pack(side="left", padx=10)
@@ -130,7 +138,8 @@ class App:
     def _tab_fields(self, nb):
         f = ttk.Frame(nb, padding=12)
         nb.add(f, text="  Fields  ")
-        ttk.Label(f, text="Your walking routes", style="Title.TLabel").pack(anchor="w")
+        self.routes_title = tk.StringVar()
+        ttk.Label(f, textvariable=self.routes_title, style="Title.TLabel").pack(anchor="w")
         ttk.Label(f, text="A route is how you walk from your hive to the middle of a field.\n"
                           "You can use the cannon while recording.", style="Hint.TLabel").pack(anchor="w")
         self.route_list = tk.Listbox(f, height=8, font=("Segoe UI", 11), activestyle="none",
@@ -334,23 +343,37 @@ class App:
     def _preview_from_thread(self, img):
         self.latest_preview = img
 
+    def _set_slot(self, slot):
+        if self.bot.running:
+            messagebox.showinfo("BeeLine", "Stop BeeLine first (F3), then change the hive slot.")
+            self.slot_var.set(str(macro.HIVE_SLOT))
+            return
+        macro.HIVE_SLOT = slot
+        self._set("hive_slot", slot)
+        self._refresh_routes()
+        self.status_var.set("Hive slot %d: using the routes recorded for hive %d." % (slot, slot)
+                            if self.S["field"] else "Hive slot %d: no routes yet, record one in the Fields tab." % slot)
+
     def _refresh_routes(self):
         routes = macro.list_routes()
+        self.routes_title.set("Your walking routes (hive slot %d)" % macro.HIVE_SLOT)
         self.route_list.delete(0, "end")
+        self._route_names = routes
         for r in routes:
             self.route_list.insert("end", r + ("   (in use)" if r == self.S["field"] else "")
+                                   + (SHARED_ROUTE if macro.is_shared_route(r) else "")
                                    + ("" if macro.load_snapshot(r, "end") is not None else OLD_ROUTE)
                                    + ("" if macro.has_way_back(r) else "   - no way back yet"))
         self.field_box["values"] = routes
-        if self.S["field"] not in routes and routes:
-            self._set("field", routes[0])
+        if self.S["field"] not in routes:
+            self._set("field", routes[0] if routes else "")
         self.field_var.set(self.S["field"])
 
     def _selected_route(self):
         sel = self.route_list.curselection()
         if not sel:
             return None
-        return self.route_list.get(sel[0]).replace("   - no way back yet", "").replace(OLD_ROUTE, "").replace("   (in use)", "")
+        return self._route_names[sel[0]]
 
     def _use_selected(self):
         r = self._selected_route()
@@ -361,7 +384,8 @@ class App:
     def _delete_route(self):
         r = self._selected_route()
         if r and messagebox.askyesno("BeeLine", "Delete the route '%s'?" % r):
-            for f in (macro.route_file(r), macro.route_file(r + macro.BACK)):
+            for f in (macro.route_file(r), macro.route_file(r + macro.BACK),
+                      macro.snapshot_file(r, "start"), macro.snapshot_file(r, "end")):
                 if os.path.exists(f):
                     os.remove(f)
             self._refresh_routes()
