@@ -247,6 +247,8 @@ class Bot:
         self.status_cb = status_cb
         self.preview_cb = preview_cb
         self.checker = classifier.Checker()
+        self._tokens_on = False
+        self._last_token_check = 0
         self.detector = vision.Detector(library, checker=self.checker)
         self.thread = None
         self.running = False
@@ -701,7 +703,7 @@ class Bot:
         self._last_token_check = 0
         self._lost = False
         self._pollen_moved = False
-        self._pollen_view = hive.pollen_view(self.grab())
+        self._pollen_view = hive.pollen_view(self.grab()) if S.get("watch_pollen", True) else None
         self._pollen_t = self._pollen_check = time.perf_counter()
         steps = self.pattern_steps()
         turns = 0
@@ -748,7 +750,13 @@ class Bot:
         t0 = time.perf_counter()
         try:
             for k, secs in moves:
-                self.wait(max(0.0, secs - (time.perf_counter() - t0)))
+                while True:
+                    left = secs - (time.perf_counter() - t0)
+                    if left <= 0:
+                        break
+                    self.wait(min(left, 0.25))
+                    if left > 0.3:
+                        t0 += self.quick_token_check()     # grabbed tokens and came back: carry on
                 self.up(k)
         finally:
             for k, _ in moves:
@@ -757,9 +765,7 @@ class Bot:
 
     def after_step(self):
         """Between steps: grab tokens now and then, check the bag. True = go home."""
-        if self._tokens_on and time.perf_counter() - self._last_token_check > 2.0:
-            self.collect_tokens()
-            self._last_token_check = time.perf_counter()
+        self.quick_token_check()
         if self.bag_ready() and self.bag_full():
             self.status("Bag is full! Heading home")
             return True
@@ -853,30 +859,63 @@ class Bot:
             self.preview_cb(vision.draw(frame, dets, self.detector.player_spot))
         return dets
 
-    def collect_tokens(self):
+    def collect_tokens(self, dets=None, depth=0):
+        """Grab the tokens in view one after another (nearest first), then walk back once
+        to where the pattern left off. True if any token was picked up."""
         self.update_rect()
-        dets = self.scan()
-        tries = 0
-        while dets and tries < 4:
+        if dets is None:
+            dets = self.scan()
+        disp = [0.0, 0.0]   # seconds walked sideways (+ = right) and forward/back (+ = back)
+        tries = got_any = 0
+        radius = float(self.S["token_field_radius"])
+        while dets and tries < 8 and math.hypot(*disp) < radius:
             tries += 1
-            disp = [0.0, 0.0]   # seconds walked sideways (+ = right) and forward/back (+ = back)
             px, py = self.player_px()
             target = min(dets, key=lambda d: math.hypot(d.x - px, (d.y - py) * 1.4))
             if not self.confirm(target):
                 dets = [d for d in dets if d is not target]
                 continue
             got = self.chase(target, disp)
-            self.walk_back(disp)   # return to where the pattern left off, so you stay in the field
             if not got:
                 break              # couldn't reach it (or it isn't really a token)
+            got_any += 1
             self.tokens_collected += 1
             self.stats.event("token")
-            dets = self.scan()
+            dets = self.scan()     # straight on to the next one in view
+        if disp != [0.0, 0.0]:
+            self.walk_back(disp)   # return to where the pattern left off, so you stay in the field
+        if got_any and depth < 2:
+            more = self.scan()     # tokens that were out of view while we were away
+            if more:
+                self.collect_tokens(more, depth + 1)
+        return got_any > 0
+
+    def quick_token_check(self):
+        """Called while walking the pattern: a fast look, and grab whatever is there.
+        Returns how many seconds the pattern was paused for (0 = nothing grabbed)."""
+        if not self._tokens_on or time.perf_counter() - self._last_token_check < float(self.S["token_check_seconds"]):
+            return 0.0
+        self._last_token_check = time.perf_counter()
+        dets = self.scan()
+        if not dets:
+            return 0.0
+        t1 = time.perf_counter()
+        keys = [k for k in ("w", "a", "s", "d") if k in self.held]
+        for k in keys:
+            self.up(k)
+        try:
+            self.collect_tokens(dets)
+        finally:
+            self._last_token_check = time.perf_counter()
+            for k in keys:
+                self.down(k)
+        return time.perf_counter() - t1
 
     def confirm(self, target):
-        """Look again a moment later: a real token is still there in the same spot on 2 more pictures."""
-        for _ in range(2):
-            self.wait(0.08)
+        """Look again a moment later: a real token is still there in the same spot on more pictures
+        (1 more once the AI checker has learned, 2 before that)."""
+        for _ in range(1 if self.checker.ready else 2):
+            self.wait(0.05)
             again = self.scan(near=(target.x, target.y))
             if not any(math.hypot(d.x - target.x, d.y - target.y) < self.rect[3] * 0.04 for d in again):
                 return False
@@ -919,7 +958,7 @@ class Bot:
                 elif dy > dead_zone:
                     want.add("s")
                 self._set_keys(want)
-                time.sleep(0.03)
+                time.sleep(0.01)
         finally:
             now = time.perf_counter()
             self._account(disp, now - last_step)

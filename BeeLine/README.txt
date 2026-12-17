@@ -76,6 +76,11 @@ KEYS (work while you're in Roblox)
 ------------------------------------------------------------
 2. TEACH TOKENS (Tokens tab)
 ------------------------------------------------------------
+  While gathering, BeeLine looks for tokens about every 0.6 seconds,
+  even in the middle of a pattern step. When it sees some, it grabs
+  them one after another (nearest first), walks back once, then looks
+  again for any it couldn't see while it was away.
+
   1. Stand in your field while there are tokens on the ground.
   2. Press F7. A picture of your game opens.
   3. Use the mouse wheel to make the red circle about as big as a token.

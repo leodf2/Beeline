@@ -51,6 +51,7 @@ DEFAULTS = {
     "bag_full_percent": 95,       # go home when the bag is this full
     "collect_tokens": True,
     "token_sensitivity": 6,       # 1 (strict) .. 10 (catches more)
+    "token_check_seconds": 0.6,   # how often to look for tokens while walking the pattern
     "token_max_walk_seconds": 4,  # give up on a token after this long
     "token_field_radius": 3,      # seconds of walking allowed away from the pattern spot
     "token_capture_size": 44,
